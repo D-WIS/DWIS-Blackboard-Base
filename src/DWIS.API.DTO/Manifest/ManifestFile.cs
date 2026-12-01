@@ -15,6 +15,8 @@ namespace DWIS.API.DTO
     /// </summary>
     public class ManifestFile
     {
+        private static string DDHubURIPrefix = "http://ddhub.no/";
+
         #region Schema
 
         /// <summary>
@@ -318,7 +320,7 @@ namespace DWIS.API.DTO
 
         public static void AddValidityFlags(ManifestFile manifest)
         {
-            if (manifest != null && manifest.ProvidedVariables != null)
+            if (manifest != null && manifest.ProvidedVariables != null && manifest.InjectionInformation != null)
             {
                 if (manifest.InjectedReferences == null)
                 {
@@ -394,7 +396,6 @@ namespace DWIS.API.DTO
         }
 
 
-        private static string DDHubURIPrefix = "http://ddhub.no/";
         public static bool AreSame(ManifestFile manifest1, ManifestFile manifest2)
         {
             if (manifest1 == null || manifest2 == null) return false;
