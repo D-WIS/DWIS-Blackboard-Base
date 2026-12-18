@@ -19,9 +19,18 @@ namespace DWIS.API.DTO
         public List<QueryResultRow> Added { get; set; } = new List<QueryResultRow>();
         public List<QueryResultRow> Removed { get; set; } = new List<QueryResultRow>();
 
+        /// <summary>
+        /// All the current rows, in the order of the query. Only set for a query with an ORDER BY,
+        /// and only when taking out <see cref="Removed"/> and putting <see cref="Added"/> at the end
+        /// does not give the right order. When it is set, replace the whole list with it.
+        /// Null otherwise (and then left out of the JSON text).
+        /// </summary>
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public List<QueryResultRow> Ordered { get; set; }
+
         public bool IsEmpty()
         { 
-        return Added.Count == 0 && Removed.Count == 0;
+        return Added.Count == 0 && Removed.Count == 0 && Ordered == null;
         }
 
 
@@ -62,6 +71,44 @@ namespace DWIS.API.DTO
                 Removed.AddRange(original.Results.Where(ur => !updated.Results.Contains(ur)));
             }
         }
+        /// <param name="ordered">True when the query has an ORDER BY: the diff then also reports
+        /// a change of order, see <see cref="Ordered"/>.</param>
+        public QueryResultsDiff(int queryID, QueryResult original, QueryResult updated, bool ordered)
+            : this(queryID, original, updated)
+        {
+            if (ordered) SetOrder(original, updated);
+        }
+
+        /// <summary>
+        /// Fills <see cref="Ordered"/> when a client that takes out the removed rows and puts the
+        /// added rows at the end would not get the rows in the order of <paramref name="updated"/>.
+        /// </summary>
+        private void SetOrder(QueryResult original, QueryResult updated)
+        {
+            // No earlier result: Added already holds all the rows, in the right order.
+            if (original == null || updated == null) return;
+            var simple = original.Results.Where(r => !Removed.Contains(r)).Concat(Added);
+            if (!simple.SequenceEqual(updated.Results)) Ordered = new List<QueryResultRow>(updated.Results);
+        }
+
+        /// <summary>
+        /// Brings a list of rows up to date with this diff: the whole list is replaced when
+        /// <see cref="Ordered"/> is set, otherwise the removed rows are taken out and the added
+        /// rows are put at the end.
+        /// </summary>
+        public void ApplyTo(List<QueryResultRow> rows)
+        {
+            if (rows == null) return;
+            if (Ordered != null)
+            {
+                rows.Clear();
+                rows.AddRange(Ordered);
+                return;
+            }
+            rows.RemoveAll(r => Removed.Contains(r));
+            rows.AddRange(Added);
+        }
+
         public static QueryResultsDiff FromJsonString(string json)
         {
             if (!string.IsNullOrEmpty(json))
@@ -89,10 +136,18 @@ namespace DWIS.API.DTO
             {
                 Console.WriteLine($"{added}");
             }
-            Console.WriteLine($"Added items ({Removed.Count} elements):");
+            Console.WriteLine($"Removed items ({Removed.Count} elements):");
             foreach (var removed in Removed)
             {
                 Console.WriteLine($"{removed}");
+            }
+            if (Ordered != null)
+            {
+                Console.WriteLine($"New order ({Ordered.Count} elements):");
+                foreach (var row in Ordered)
+                {
+                    Console.WriteLine($"{row}");
+                }
             }
         }
     }
@@ -264,8 +319,9 @@ namespace DWIS.API.DTO
 
             for (int i = 0; i < Items.Count; i++)
             {
-                if (Items[i] == null && other.Items[i]!= null) return false;
-                if (other.Items[i] == null) return false;
+                // An empty cell (a variable without value, as OPTIONAL can give) equals an empty cell.
+                if (Items[i] == null && other.Items[i] == null) continue;
+                if (Items[i] == null || other.Items[i] == null) return false;
                 if (!Items[i].Equals(other.Items[i])) return false;
             }
             return true;
