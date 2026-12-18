@@ -214,4 +214,4 @@ On a change event, a json version of a **QueryResultsDiff** object is distribute
 
 ## RigJobDescription dependency release
 
-Vocabulary 1.0.178 adds RigJobDescription and rig/wellbore relationships. The six base packages are rebuilt against that vocabulary; package verification enforces the same version.
+Vocabulary 1.0.177 added RigJobDescription and rig/wellbore relationships; 1.0.178 adds the signal rating terms (SignalRating, Rates, IsRatedBy). The six base packages are rebuilt against that vocabulary; package verification enforces the same version.
