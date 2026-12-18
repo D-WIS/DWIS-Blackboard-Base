@@ -16,6 +16,8 @@ namespace DWIS.SPARQL.Utils
         private static readonly string UNITADD = "?fromSIAdd";
         private static readonly string UNITMULT = "?fromSIMult";
         private static readonly string PROVIDER = "?provider";
+        public static readonly string RATING_VARIABLE = "?rating";
+        public static readonly string RATING_SCORE_VARIABLE = "?ratingScore";
 
         public static readonly string DDHUBPREFIX = "ddhub:";// "http://ddhub.no/";
         public static readonly string RDFTYPE = "rdf:type";//  "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -32,6 +34,7 @@ namespace DWIS.SPARQL.Utils
         private bool _unitAddAdded = false;
         private bool _unitMultAdded = false;
         private bool _providerAdded = false;
+        private string? _raterUri = null;
 
         public string? Query { get; private set; }
 
@@ -44,6 +47,7 @@ namespace DWIS.SPARQL.Utils
             _unitAddAdded = false;
             _unitMultAdded = false;
             _providerAdded = false;
+            _raterUri = null;
             _patterns.Clear();
             _selects.Clear();
             _classes.Clear();
@@ -85,6 +89,51 @@ namespace DWIS.SPARQL.Utils
             if (!_selects.Contains(PROVIDER))
                 _selects.Add(PROVIDER);
             return this;
+        }
+
+        /// <summary>
+        /// Puts the signals that the given rater prefers first: the best rated signal comes first,
+        /// the signals without a rating come last. The ratings are the SignalRating nodes that the
+        /// rater injected (verbs Rates and IsRatedBy, attribute RatingScore). Only the ratings of
+        /// this rater count. No signal is left out: a signal without rating is still returned.
+        /// </summary>
+        /// <param name="raterUri">The address of the node that stands for the rater, as used with
+        /// IsRatedBy. A provider can use its own node: see <see cref="GetProviderUri(string)"/>.</param>
+        public QueryBuilder OrderByRating(string raterUri)
+        {
+            if (string.IsNullOrWhiteSpace(raterUri)) throw new ArgumentException("The address of the rater is required.", nameof(raterUri));
+            string uri = raterUri.Trim().TrimStart('<').TrimEnd('>');
+            if (uri.Any(c => char.IsWhiteSpace(c) || c == '<' || c == '>' || c == '"' || c == '{' || c == '}'))
+                throw new ArgumentException("The address of the rater is not a valid address.", nameof(raterUri));
+            _raterUri = uri;
+            return this;
+        }
+
+        /// <summary>
+        /// Same as <see cref="OrderByRating(string)"/>, for a rater that is a provider and uses
+        /// the node the Blackboard created for it.
+        /// </summary>
+        public QueryBuilder OrderByRatingOfProvider(string providerName)
+        {
+            return OrderByRating(GetProviderUri(providerName));
+        }
+
+        /// <summary>
+        /// Adds the rating score to the selected variables (empty for a signal without rating).
+        /// Only has an effect together with <see cref="OrderByRating(string)"/>.
+        /// </summary>
+        public QueryBuilder SelectRatingScore()
+        {
+            if (!_selects.Contains(RATING_SCORE_VARIABLE))
+                _selects.Add(RATING_SCORE_VARIABLE);
+            return this;
+        }
+
+        /// <summary>The address of the node that the Blackboard creates for a provider.</summary>
+        public static string GetProviderUri(string providerName)
+        {
+            if (string.IsNullOrWhiteSpace(providerName)) throw new ArgumentException("The name of the provider is required.", nameof(providerName));
+            return $"http://ddhub.no/{providerName}/{providerName}";
         }
 
         public QueryBuilder AddSelectedVariable(string variable)
@@ -194,7 +243,16 @@ namespace DWIS.SPARQL.Utils
                 AddPatternItem(stringBuilder, patternItem);
             }
 
+            if (_raterUri != null)
+            {
+                AddRating(stringBuilder);
+            }
+
             stringBuilder.AppendLine("}");
+            if (_raterUri != null)
+            {
+                stringBuilder.AppendLine($"ORDER BY DESC({RATING_SCORE_VARIABLE})");
+            }
             return stringBuilder.ToString();
         }
 
@@ -228,6 +286,18 @@ namespace DWIS.SPARQL.Utils
             if (!_unitAdded && !_selects.Contains(UNIT)) { AddUnit(stringBuilder); };
             stringBuilder.AppendLine($"{PATTERNTAB}{UNIT} {DDHUBPREFIX}{Attributes.Unit_ConversionFactorB} {UNITMULT} .");
             _unitMultAdded = true;
+        }
+
+        // The ratings are optional: a signal without rating stays in the result, with an empty score.
+        private void AddRating(StringBuilder stringBuilder)
+        {
+            if (!_signalAdded) { AddSignal(stringBuilder); }
+            stringBuilder.AppendLine($"{PATTERNTAB}OPTIONAL {{");
+            stringBuilder.AppendLine($"{PATTERNTAB}\t{RATING_VARIABLE} {RDFTYPE} {DDHUBPREFIX}{Nouns.SignalRating} .");
+            stringBuilder.AppendLine($"{PATTERNTAB}\t{RATING_VARIABLE} {DDHUBPREFIX}{Verbs.Rates} {SIGNAL_VARIABLE} .");
+            stringBuilder.AppendLine($"{PATTERNTAB}\t{RATING_VARIABLE} {DDHUBPREFIX}{Verbs.IsRatedBy} <{_raterUri}> .");
+            stringBuilder.AppendLine($"{PATTERNTAB}\t{RATING_VARIABLE} {DDHUBPREFIX}{Attributes.SignalRating_RatingScore} {RATING_SCORE_VARIABLE} .");
+            stringBuilder.AppendLine($"{PATTERNTAB}}}");
         }
 
         private void AddSignal(StringBuilder stringBuilder)
